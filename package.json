@@ -1,13 +1,14 @@
 {
   "name": "dsh-copy-file",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "description": "Copy real files (not paths) from DSH delivery cards to the system clipboard, as one extra card action beside the shipped Open-in button.",
   "license": "MIT",
   "author": "jimku233",
   "type": "module",
   "private": false,
   "engines": {
-    "node": ">=22.19"
+    "node": ">=22.19",
+    "dsh": "^0.4.0-rc.1"
   },
   "main": "lib/index.js",
   "files": [
@@ -34,7 +35,7 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.0.4"
+    "@deepseek-ai/cordis": "~4.3.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {

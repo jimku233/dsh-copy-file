@@ -10,7 +10,7 @@
 |---|---|
 | Windows | 11（唯一验证过的平台） |
 | Node.js | ≥ 22.19 |
-| DSH | **0.2.0-rc.2** 与 **0.2.1-rc.3**（Electron 桌面版）；两者共用同一份 `lib/client.js` |
+| DSH | **0.4.0-rc.1**（Electron 桌面版）；支持范围见 `package.json` 的 `engines.dsh`（当前为 0.4.x） |
 | PowerShell | **Windows PowerShell 5.1**（唯一目标；本机没有 pwsh 7，不要用 7 的语法） |
 | 浏览器 | Edge / Chrome（Chromium 155 实测） |
 
@@ -67,7 +67,10 @@ node tests/client.test.mjs   # 模块 id、两个 occupant、字典键成对
 - 卡片手势靠 `anchor.closest('[data-presented-file]')` 从自己的锚点往上找，所以不要假设自己渲染在原生按钮内部。
 - 新增文案一律加进 `lib/client.js` 末尾的 `zh` / `en` 两份字典（键必须成对），不要硬编码在组件里。
 - 新槽位 id、locale 命名空间都用本包自己的名字（`copy-file`），避免热切换瞬间与别的插件重复注册。
-- 升级 DSH 后：正常只需重装。若哪天 `deliverables.file.actions` 不再是 list 槽位或 props 改名，症状是"卡片上没有复制图标"——先看 `verify.ps1` 的 `[2]` 段。
+- 升级 DSH 后：先确认 `engines.dsh` 允许新版本。0.4.0 的 Host 解析走
+  `workspaceFiles.scopeOf(sessionId)` 和 `workspaceFiles.stat(scope, { path }, signal)`；相关回归在
+  `tests/presented.test.mjs` 与 `tests/routes.test.mjs`。若哪天 `deliverables.file.actions` 不再是
+  list 槽位或 props 改名，症状是"卡片上没有复制图标"——先看 `verify.ps1` 的 `[2]` 段。
 
 ---
 

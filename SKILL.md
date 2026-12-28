@@ -24,10 +24,11 @@ Do not use it for plain clipboard text (DSH already copies paths from the Sideba
 ## Before you start
 
 - Windows 11 is the tested target. macOS/Linux code paths exist but are untested; say so instead of promising them.
-- Compatibility is a contract, not a version: the browser half needs `deliverables.file.actions`
-  to stay a `kind: list` slot that passes `actionUrl` / `available` / `pending` / `onAction`.
-  Verified on `0.2.0-rc.2`, `0.2.1-rc.3` and `0.2.2-rc.5`; an unknown newer version is fine
-  until that contract moves.
+- Current `0.3.0` requires DSH `0.4.0-rc.1`+ (0.4.x), declared as `engines.dsh`. The Host half
+  resolves deliveries with `workspaceFiles.scopeOf(sessionId)` and
+  `workspaceFiles.stat(scope, { path }, signal)`; keep `0.2.4` for 0.2.x hosts. The browser half
+  still needs `deliverables.file.actions` to stay a `kind: list` slot passing
+  `actionUrl` / `available` / `pending` / `onAction`.
 - Ask before writing outside the workspace: installation edits `%USERPROFILE%\.dsh\profiles\<name>`, which a `workspace-write` sandbox blocks.
 
 ## Install

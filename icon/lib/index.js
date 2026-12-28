@@ -28,7 +28,7 @@ import { PresentedError, resolveDeclaredPaths, resolvePresented } from './presen
 export const name = 'copy-file';
 
 /** Services needed to authenticate a request, resolve a delivery, and write the clipboard. */
-export const inject = ['connection', 'sessionQuery', 'workspaceFiles', 'fs', 'sandboxPolicy'];
+export const inject = ['connection', 'sessionQuery', 'workspaceFiles', 'fs'];
 
 /** Wire paths. Document-relative form is the same string without the leading slash. */
 const COPY_FILE_PATH = '/api/copy.file';
@@ -167,4 +167,3 @@ function registerRoutes(ctx) {
 export function apply(ctx) {
   registerRoutes(ctx);
 }
-

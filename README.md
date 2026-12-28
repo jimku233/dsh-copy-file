@@ -76,13 +76,13 @@ powershell -ExecutionPolicy Bypass -File scripts/install.ps1 -Variant icon   # �
 **"复制"不挑浏览器**：写剪贴板发生在本地宿主进程里，跟浏览器无关。
 **"拖出去"只有 Chromium 行**：靠 `dataTransfer` 的 `DownloadURL`，Firefox/Safari 没有这个能力，所以那两个浏览器上**不会出现拖拽**（不给你一个拖了没反应的假动作）。
 
-平台：**Windows 11**，已实测两种宿主：Electron 桌面版 **0.2.1-rc.3 / 0.2.2-rc.5** 与 `dsh web` **0.2.0-rc.2**。macOS / Linux 的代码路径已实现（`osascript` / `wl-copy`·`xclip`），**未测试**，不要当成品用。
+平台：**Windows 11**，已在 Electron 桌面版的 DSH **0.4.0-rc.1** 上实测。macOS / Linux 的代码路径已实现（`osascript` / `wl-copy`·`xclip`），**未测试**，不要当成品用；`dsh web` 本次未单独验证。
 
 ---
 
 ## 安装
 
-前提：Node 22.19+、**Windows PowerShell 5.1**（脚本自带 UTF-8 BOM，不需要 pwsh 7）、DSH **0.2.0-rc.2 及以上**（`dsh web` 或 Electron 桌面版均可；0.2.2-rc.5 上已验证）。
+前提：Node 22.19+（DSH 0.4.0 自身要求 24.22.3+）、**Windows PowerShell 5.1**、`dsh` 在 PATH 中、DSH **0.4.0-rc.1 及以上（0.4.x）**。本次在 Electron 桌面版上实测；`dsh web` 按同一套 Host API 工作，但未单独验证。
 
 ```powershell
 # 1) 克隆到任意位置
@@ -106,12 +106,13 @@ powershell -ExecutionPolicy Bypass -File scripts/install.ps1
 
 ```
 %USERPROFILE%\.dsh\profiles\web\
-├─ package.json                    ← dsh.profile.bundles 末尾追加 "dsh-copy-file"
-├─ node_modules\dsh-copy-file\     ← 这个包
+├─ package.json                    ← dsh plugin add 写入 link: 依赖，并把行加入 dsh.profile.bundles
+├─ node_modules\dsh-copy-file\     ← 指向本仓库的 junction（不是拷贝）
 └─ .dsh-copy-file\install.json     ← 安装记录（含安装前的 bundle 列表，用于精确回滚）
 ```
 
-不需要 pnpm、不需要联网、不写注册表、不装服务、不设开机自启。
+安装脚本调用 DSH 自带的 `dsh plugin add`（底层是 pnpm）登记依赖，不再把文件拷进 `node_modules`；
+所以以后在插件页装别的插件触发 `pnpm install`，也不会把它清掉。不写注册表、不装服务、不设开机自启。
 
 ### 用法
 
@@ -173,10 +174,14 @@ node tests/client.test.mjs      # 浏览器半能加载、注册 2 个槽位、�
 
 ## 兼容与升级
 
-**兼容性是一个契约，不是一个版本号。** 浏览器半只依赖三件事：`deliverables.file.actions`
-仍是 `kind: list` 的槽位；卡片仍往下传 `actionUrl / available / pending / onAction`；
-卡片根节点仍带 `data-presented-file`。已在 **0.2.0-rc.2 / 0.2.1-rc.3 / 0.2.2-rc.5**
-验证；更新的版本只要这三件事没变，就不需要适配。
+当前版本 `0.3.0` 面向 **DSH 0.4.0-rc.1 及以上（0.4.x）**，已在 0.4.0-rc.1 桌面版上验证。这个版本
+换用了 0.4.0 的 Host API：先 `workspaceFiles.scopeOf(sessionId)` 取得 Session 的授权工作区根，
+再用 `workspaceFiles.stat(scope, { path }, signal)`（必须是绝对路径）。`0.2.x` 宿主
+（例如 `0.2.2-rc.5`）请继续用插件的 `0.2.4`；`0.3.0` 的 `engines.dsh` 会拒绝 0.4.0 之前的宿主。
+
+浏览器半仍然只依赖三件事：`deliverables.file.actions` 仍是 `kind: list` 的槽位；卡片仍往下传
+`actionUrl / available / pending / onAction`；卡片根节点仍带 `data-presented-file`。这三件事在
+0.4.0-rc.1 上仍然成立，所以 `lib/client.js` 没有改动。
 
 为什么不再 vendor：原生下拉菜单确实没有"菜单项插槽"，但**卡片的动作区本身就是一个 list 槽位**，
 往上挂第二个 occupant（`id: 'copy-file'`）就够了，不必替换上游那个包。0.2.2-rc.5 把上游
@@ -192,9 +197,11 @@ node tests/client.test.mjs      # 浏览器半能加载、注册 2 个槽位、�
 | `dsh-copy-file` | 图标 + 一个 chevron，点开菜单 |
 | `dsh-copy-file-icon` | 一个复制图标；单击复制，右键出菜单 |
 
-不用改任何配置文件：卸一个、装另一个即可。升级 DSH 后直接重装，没有生成步骤。万一哪天契约变了，
+不用改任何配置文件：卸一个、装另一个即可。升级 DSH 后按 `engines.dsh` 的范围确认兼容；从 0.2.4
+起安装方式是 `dsh plugin add` 的 `link:` 依赖，改仓库里的代码后重启应用即可。万一哪天契约变了，
 症状是"卡片上没有复制图标"（不是报错）；`scripts/verify.ps1` 的第 `[2]` 段和
-`node tests/client.test.mjs` 会先告诉你。
+`node tests/client.test.mjs` 会先告诉你。Host 侧契约变化则表现为复制时报错或降级，
+`node tests/presented.test.mjs` 和 `node tests/routes.test.mjs` 会先发现。
 
 两条已实测的行为差异：**新增行需要重启**，**移除行即时生效**。
 
@@ -217,7 +224,7 @@ node tests/client.test.mjs      # 浏览器半能加载、注册 2 个槽位、�
 - **会话工作区之外的文件**：与"打开文件"能力的边界一致，会被拒绝。
 - **改名/移动文件**：会话日志不可变，卡片会指向旧路径 → 复制与预览都会失败；这时用「复制文件路径」仍可拿到路径（已实现并实测）。
 - **原生应用列表很长**：那是上游行为（列出所有已注册应用），我们没动。
-- macOS / Linux 未测试；Electron 桌面版未测试。
+- macOS / Linux 未测试；Electron 桌面版已在 DSH 0.4.0-rc.1 上实测，`dsh web` 本次未单独验证。
 
 ---
 

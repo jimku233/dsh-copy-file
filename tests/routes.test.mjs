@@ -1,17 +1,24 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import test from 'node:test';
 import { apply } from '../lib/index.js';
 
 function host({ statThrows = false } = {}) {
   const routes = new Map();
+  const scope = { roots: [{ host: { kind: 'local' }, rootDir: 'D:\\ws' }] };
   const ctx = {
     connection: { fetch: { register: (route) => { routes.set(route.path, route); return () => {}; } } },
-    sandboxPolicy: { workspaceRoot: 'D:\\ws' },
     sessionQuery: {
-      readEvent: async () => ({ session: { cwd: 'D:\\ws' }, target: { type: 'deliverables/presented', data: { turn: 1, callId: 'c', files: [{ path: 'report.md' }] } } }),
+      readEvent: async () => ({ target: { type: 'deliverables/presented', data: { turn: 1, callId: 'c', files: [{ path: 'report.md' }] } } }),
     },
     workspaceFiles: {
-      stat: async () => { if (statThrows) throw new Error('workspace-file/not-found'); return { absolutePath: 'D:\\ws\\report.md' }; },
+      scopeOf: async () => scope,
+      stat: async (passedScope, location) => {
+        if (passedScope !== scope) throw new Error('stat must receive the authorized scope');
+        if (typeof location?.path !== 'string' || !path.isAbsolute(location.path)) throw new Error('stat requires an absolute location.path');
+        if (statThrows) throw new Error('workspace-file/not-found');
+        return { absolutePath: location.path };
+      },
     },
     fs: { processPathFromHostPath: (v) => v, processPath: (v) => v, resolve: async (v) => v },
   };
@@ -54,4 +61,3 @@ test('bad coordinates are refused before any resolution', async () => {
   assert.equal(response.status, 400);
   assert.equal((await response.json()).reason, 'bad-coordinates');
 });
-

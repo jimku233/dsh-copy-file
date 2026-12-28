@@ -1,13 +1,14 @@
 {
   "name": "dsh-copy-file-icon",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "description": "dsh-copy-file with a single icon button instead of the icon + chevron pair.",
   "license": "MIT",
   "author": "jimku233",
   "type": "module",
   "private": false,
   "engines": {
-    "node": ">=22.19"
+    "node": ">=22.19",
+    "dsh": "^0.4.0-rc.1"
   },
   "main": "lib/index.js",
   "files": [
@@ -29,7 +30,7 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.0.4"
+    "@deepseek-ai/cordis": "~4.3.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {

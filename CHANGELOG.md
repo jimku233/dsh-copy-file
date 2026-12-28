@@ -4,6 +4,39 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] — 2026-12-28
+
+适配 **DSH 0.4.0-rc.1**。0.2.4 在这个宿主上 Host 行仍显示 `active`，但点击复制会失败：
+DSH 0.4.0 改了 `workspaceFiles.stat` 的调用方式。
+
+### Fixed
+
+- **文件复制恢复**：`lib/presented.mjs` 改用 0.4.0 的
+  `ctx.workspaceFiles.scopeOf(sessionId, signal)` 取得 Session 的授权工作区根，再调用
+  `ctx.workspaceFiles.stat(scope, { path }, signal)`。旧代码传的是
+  `stat({ sessionId, workspaceRoot }, relativePath, signal)`，新版本不再接受这种调用。
+- 与会话文件系统解析保持同一规则：只使用本地（本机）根；多个本地根时，相对路径的交付声明
+  视为歧义并拒绝（422 `unmapped-path`），绝对路径仍可解析；仅位于远端执行主机的文件不能复制，
+  会按既有降级逻辑改为复制路径。
+- `copy.path` 的文本降级只向 `scopeOf` 询问根，不再依赖 `sandboxPolicy.workspaceRoot` 或
+  Session 头的 `cwd`；没有唯一本地根时返回原始声明（规范化后），不猜根。
+- Host 插件不再注入 `sandboxPolicy`（`inject` 变为 `connection, sessionQuery, workspaceFiles, fs`）。
+
+### Changed
+
+- 两个包的 `package.json` 增加 `engines.dsh: "^0.4.0-rc.1"`（0.4.0-rc.1 与 0.4.x 可用；
+  更早的 0.2.x 宿主请继续用 `0.2.4`）；`@deepseek-ai/cordis` peer 对齐到 `~4.3.0`。
+- 测试改为按 0.4.0 的 `stat(scope, { path }, signal)` 契约断言，并补充无本地根、多个本地根、
+  未知 Session、文本降级不读文件等分支。
+
+### 已验证
+
+- `tests/presented.test.mjs` 15 项、`tests/routes.test.mjs` 5 项、`tests/client.test.mjs` 5 项、
+  `tests/variant.test.mjs` 3 项全通过；`scripts/make-variant.mjs --check` 通过。
+- DSH 0.4.0-rc.1 桌面版上 `dsh-copy-file-icon` 的 Host 行加载为 `active`；当前安装通过
+  `scopeOf` + `stat(scope, { path }, signal)` 进行解析（重启应用后生效）。
+- CI（Windows × Node 22/24，含真机剪贴板测试）绿。
+
 ## [0.2.4] — 2026-11-22
 
 ### Changed

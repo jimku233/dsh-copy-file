@@ -68,13 +68,13 @@ own icon on the card, and that shot has not been retaken yet:
 Copying does not depend on the browser: the clipboard write happens in the Host process.
 Dragging out does: it relies on the non-standard `DownloadURL` payload. Firefox and Safari get **no drag source at all** rather than a gesture that drops nothing.
 
-Platform: **Windows 11**, tested on both hosts: the Electron build (**0.2.1-rc.3 / 0.2.2-rc.5**) and `dsh web` (**0.2.0-rc.2**). macOS and Linux paths exist (`osascript`, `wl-copy`/`xclip`) but are **untested**.
+Platform: **Windows 11**, verified on the Electron build with DSH **0.4.0-rc.1**. macOS and Linux paths exist (`osascript`, `wl-copy`/`xclip`) but are **untested**; `dsh web` was not separately verified for this release.
 
 ---
 
 ## Install
 
-Requires Node 22.19+ and **Windows PowerShell 5.1** (the scripts carry a UTF-8 BOM and do not need pwsh 7). **DSH 0.2.0-rc.2 or newer** — either `dsh web` or the Electron build; verified on 0.2.2-rc.5.
+Requires Node 22.19+ (DSH 0.4.0 itself requires 24.22.3+), **Windows PowerShell 5.1**, `dsh` on PATH, and **DSH 0.4.0-rc.1 or newer in the 0.4.x line**. Verified on the Electron build; `dsh web` uses the same Host API but was not separately verified for this release.
 
 ```powershell
 git clone <this-repo> dsh-copy-file
@@ -93,13 +93,15 @@ Then **quit DSH completely and start it again** (quit the Electron app; restart 
 Only your profile. **No file inside the DSH installation is modified.**
 
 ```
-%USERPROFILE%\.dsh\profiles\web\
-├─ package.json                    ← appends "dsh-copy-file" to dsh.profile.bundles
-├─ node_modules\dsh-copy-file\     ← this package
+%USERPROFILE%\.dsh\profiles\<profile>\
+├─ package.json                    ← dsh plugin add records a link: dependency and adds the bundle row
+├─ node_modules\dsh-copy-file\     ← a junction into this checkout (not a copy)
 └─ .dsh-copy-file\install.json     ← the pre-install bundle list, for exact rollback
 ```
 
-No pnpm, no network, no registry, no service, no autostart.
+The installer calls DSH's own `dsh plugin add` (pnpm underneath) to register the dependency; it no
+longer copies files into `node_modules`, so a later `pnpm install` triggered from the Plugins page
+cannot prune it. No registry writes, services or autostart entries.
 
 ---
 
@@ -146,11 +148,15 @@ node tests/client.test.mjs         # the browser half loads, registers 2 slots, 
 
 ## Compatibility
 
-Compatibility is a contract, not a version number. The browser half needs three things:
-`deliverables.file.actions` stays a `kind: list` slot; the card keeps passing
-`actionUrl / available / pending / onAction`; the card root keeps `data-presented-file`.
-Verified on **0.2.0-rc.2 / 0.2.1-rc.3 / 0.2.2-rc.5**; a newer release needs no adaptation
-while those hold.
+Version `0.3.0` targets **DSH 0.4.0-rc.1 and newer in the 0.4.x line**, and was verified on the
+0.4.0-rc.1 desktop build. It uses the 0.4.0 Host API: `workspaceFiles.scopeOf(sessionId)` returns the
+Session's authorized workspace roots, then `workspaceFiles.stat(scope, { path }, signal)` takes an
+absolute path. Keep plugin `0.2.4` for 0.2.x hosts such as `0.2.2-rc.5`; `0.3.0`'s `engines.dsh`
+refuses hosts older than 0.4.0.
+
+The browser half still needs exactly three things: `deliverables.file.actions` stays a `kind: list`
+slot; the card keeps passing `actionUrl / available / pending / onAction`; the card root keeps
+`data-presented-file`. All three held on 0.4.0-rc.1, so `lib/client.js` did not change.
 
 Why the vendoring is gone: the shipped dropdown has no menu-item slot, but the card's
 **action area is itself a list slot** — registering a second occupant (`id: 'copy-file'`)
@@ -163,9 +169,12 @@ right-click menus, open-in-sidebar and open-in-float, and the Open locally short
 
 `lib/client.js` is hand-written (~33 KB). Scripts and tests no longer generate it.
 
-After a DSH upgrade: just reinstall. If the contract ever moves, the symptom is a missing
-copy icon rather than an error, and `scripts/verify.ps1 [2]` plus `node tests/client.test.mjs`
-report it first.
+Check `engines.dsh` after a DSH upgrade. Since 0.2.4 installation is a `dsh plugin add` link:
+dependency, so code changes in this checkout take effect on the next app restart without a
+reinstall. If the browser contract ever moves, the symptom is a missing copy icon rather than
+an error, and `scripts/verify.ps1 [2]` plus `node tests/client.test.mjs` report it first. A Host
+contract change shows up as a failed or degraded copy; `node tests/presented.test.mjs` and
+`node tests/routes.test.mjs` catch it first.
 
 Measured behavior: **adding a row needs a restart; removing one applies live.**
 
@@ -193,7 +202,7 @@ longer needed for this project; it is kept as history.
 - Files outside the Session workspace are refused, matching the existing "open file" boundary.
 - **Renaming or moving a file** makes the card stale (the Session log is immutable); "Copy file path" still works and is tested.
 - The application list in the menu is long — that is the shipped behavior.
-- macOS, Linux and the Electron desktop app are untested.
+- macOS and Linux are untested; the Electron desktop app was verified on DSH 0.4.0-rc.1; `dsh web` was not separately verified for this release.
 
 ---
 

@@ -8,9 +8,9 @@
  *
  * 1. read the addressed event from the Session log (an immutable record),
  * 2. require it to be a well-formed delivery declaration,
- * 3. resolve the relative path through the Session filesystem, which confines
- *    it to that Session's workspace and rejects missing files, directories, and
- *    final symbolic links,
+ * 3. resolve the path against the Session's authorized local workspace roots
+ *    and stat it through the Session filesystem, which rejects missing files,
+ *    directories, and final symbolic links,
  * 4. require the Host path to map back to this same process path, so a same-named
  *    file elsewhere cannot stand in for it.
  *
@@ -80,7 +80,7 @@ export function coordinate(value) {
  * @param {string} sessionId - viewed Session.
  * @param {number} seq - delivery event sequence.
  * @param {AbortSignal} signal - request lifetime.
- * @returns {Promise<{session: {cwd?: string}, files: readonly unknown[]}>}
+ * @returns {Promise<{files: readonly unknown[]}>}
  */
 async function readDelivery(ctx, sessionId, seq, signal) {
   const window = await ctx.sessionQuery.readEvent({ sessionId, seq, before: 0, after: 0 }, signal);
@@ -88,12 +88,32 @@ async function readDelivery(ctx, sessionId, seq, signal) {
   if (target === undefined || target.type !== 'deliverables/presented' || !isPresentedData(target.data)) {
     throw new PresentedError(404, 'not-a-delivery', 'The addressed event is not a delivery declaration.');
   }
-  return { session: window.session ?? {}, files: target.data.files };
+  return { files: target.data.files };
+}
+
+/**
+ * Resolve the workspace roots the Session's filesystem authorizes.
+ *
+ * DSH 0.4.0 no longer lets a caller hand `workspaceFiles.stat` a Session id and
+ * a workspace root: the owner first issues a `WorkspaceFileScope`, and stat
+ * accepts that scope plus an absolute `{ path }` location. Copying runs on the
+ * local Clipboard, so only local-root bindings are usable.
+ * @param {object} ctx - host context with `workspaceFiles`.
+ * @param {string} sessionId - viewed Session.
+ * @param {AbortSignal} signal - request lifetime.
+ * @returns {Promise<{scope: object, localRoots: readonly {rootDir: string}[]}|null>} the
+ *   authorized scope and its local roots, or null when no Session has that id.
+ */
+async function readLocalScope(ctx, sessionId, signal) {
+  const scope = await ctx.workspaceFiles.scopeOf(sessionId, signal);
+  if (scope === undefined) return null;
+  const localRoots = scope.roots.filter((root) => root.host?.kind === 'local');
+  return { scope, localRoots };
 }
 
 /**
  * Resolve the delivered file(s) of one card to verified Host paths.
- * @param {object} ctx - host context (`sessionQuery`, `workspaceFiles`, `fs`, `sandboxPolicy`).
+ * @param {object} ctx - host context (`sessionQuery`, `workspaceFiles`, `fs`).
  * @param {{signal?: AbortSignal}} request - request lifetime.
  * @param {URLSearchParams} query - `sessionId`, `seq`, `index`, optional `scope=all`.
  * @returns {Promise<{files: {path: string, name: string, index: number}[], count: number, index: number}>}
@@ -106,22 +126,31 @@ export async function resolvePresented(ctx, request, query) {
     throw new PresentedError(400, 'bad-coordinates', 'sessionId and seq are required.');
   }
   const signal = request.signal ?? new AbortController().signal;
-  const { session, files } = await readDelivery(ctx, sessionId, seq, signal);
+  const { files } = await readDelivery(ctx, sessionId, seq, signal);
   const all = query.get('scope') === 'all';
   if (!all && (index === undefined || index >= files.length)) {
     throw new PresentedError(404, 'no-such-file', 'The delivery has no file at that index.');
   }
-
-  // A Session header records its working directory; the deployment workspace
-  // root is the fallback the shipped route uses for a header without one.
-  const workspaceRoot = session.cwd ?? ctx.sandboxPolicy.workspaceRoot;
+  const scopeInfo = await readLocalScope(ctx, sessionId, signal);
+  if (scopeInfo === null) throw new PresentedError(404, 'no-such-file', 'No Session has that identity.');
+  const { scope, localRoots } = scopeInfo;
+  const [local, ...otherLocals] = localRoots;
   const wanted = all ? files.map((file, position) => ({ file, position })) : [{ file: files[index], position: index }];
   const resolved = [];
   for (const { file, position } of wanted) {
     if (!isPresentedFile(file)) throw new PresentedError(404, 'no-such-file', 'The delivery declares an invalid file.');
+    if (local === undefined) {
+      throw new PresentedError(422, 'unmapped-path', 'The Session has no workspace root on this Host.');
+    }
+    // A relative declaration does not say which root it was made in; with
+    // several local roots there is no single path to verify (same rule as the
+    // shipped present.open route).
+    if (otherLocals.length > 0 && !path.isAbsolute(file.path)) {
+      throw new PresentedError(422, 'unmapped-path', 'The Session has several local roots; the declared file is ambiguous.');
+    }
     let stat;
     try {
-      stat = await ctx.workspaceFiles.stat({ sessionId, workspaceRoot }, file.path, signal);
+      stat = await ctx.workspaceFiles.stat(scope, { path: path.resolve(local.rootDir, file.path) }, signal);
     } catch (error) {
       throw new PresentedError(404, 'file-unavailable', `Session filesystem refused the path: ${String(error?.message ?? error)}`);
     }
@@ -149,7 +178,7 @@ export async function resolvePresented(ctx, request, query) {
  * is still exactly what the user needs to paste. Input is the same immutable
  * event plus the Session workspace root, so no path ever comes from the browser.
  *
- * @param {object} ctx - host context (`sessionQuery`, `sandboxPolicy`).
+ * @param {object} ctx - host context (`sessionQuery`, `workspaceFiles`).
  * @param {{signal?: AbortSignal}} request - request lifetime.
  * @param {URLSearchParams} query - `sessionId`, `seq`, `index`, optional `scope=all`.
  * @returns {Promise<{paths: string[], count: number, index: number}>} declared paths.
@@ -162,16 +191,27 @@ export async function resolveDeclaredPaths(ctx, request, query) {
     throw new PresentedError(400, 'bad-coordinates', 'sessionId and seq are required.');
   }
   const signal = request.signal ?? new AbortController().signal;
-  const { session, files } = await readDelivery(ctx, sessionId, seq, signal);
+  const { files } = await readDelivery(ctx, sessionId, seq, signal);
   const all = query.get('scope') === 'all';
   if (!all && (index === undefined || index >= files.length)) {
     throw new PresentedError(404, 'no-such-file', 'The delivery has no file at that index.');
   }
-  const root = session.cwd ?? ctx.sandboxPolicy.workspaceRoot ?? '';
+  // The text fallback must keep working after the file is gone, so ask only for
+  // the Session's roots (no file stat). A single local root gives an absolute
+  // answer; with none or several, return the declaration itself rather than
+  // guessing the wrong root.
+  let root = null;
+  try {
+    const scopeInfo = await readLocalScope(ctx, sessionId, signal);
+    if (scopeInfo !== null && scopeInfo.localRoots.length === 1) root = scopeInfo.localRoots[0].rootDir;
+  } catch {
+    /* a failed scope lookup must not take away the declared text */
+  }
   const wanted = all ? files : [files[index]];
   const paths = wanted.map((file) => {
     if (!isPresentedFile(file)) throw new PresentedError(404, 'no-such-file', 'The delivery declares an invalid file.');
-    // Normalized so a declared `..` segment cannot escape the workspace root.
+    if (path.isAbsolute(file.path) || root === null) return path.normalize(file.path);
+    // Normalized so a declared `..` segment resolves against the single root.
     // This value is only ever returned as text, never opened.
     return path.resolve(root, file.path);
   });
